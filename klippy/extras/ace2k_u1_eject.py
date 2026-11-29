@@ -128,9 +128,11 @@ EJECT_PROBE_MIN_MM = 20.0
 # Without a proven link, no taut reading can stop the probe. So the probe is kept short (10 mm) and
 # always counts as held. This avoids pushing 80 mm against a tip that the head holds.
 EJECT_PROBE_SHORT_MM = 10.0
-# The taut watch polls at the rate (10 Hz) at which the unit sends its switches on a proven link. A
-# reading counts only from a report newer than the probe's start (sensors_reports of ace2k) and two
-# report periods after it, as a report sampled before the motion may arrive just after its start.
+# On a proven link the lane's switches follow the unit's sensor events between its reports (1 s).
+# The taut watch is for a unit without the stop on its plunger, whose image still sends them at
+# 10 Hz. A reading counts only from a report newer than the probe's start (sensors_reports of
+# ace2k) and two report periods after it, as a report sampled before the motion may arrive just
+# after its start.
 # Two such reports in a row that read taut stop the probe. The host runs this watch only with a
 # unit that cannot stop on its plunger. A unit that can is armed for "held" (EJECT_UNIT_STOP): it
 # ends the probe itself when the plunger is taut and the filament stands still, and the host reads
@@ -775,8 +777,8 @@ class Ejector:
             return self._eject_fail(job, f"the feed back ended {kind}")
         if kind in LANE_ERROR_KINDS:
             h.api.clear(h.lane)
-        # The plunger is read after the same settle as the probe, as an older report says nothing
-        # about the buffer.
+        # The plunger is read after the same settle as the probe, which gives it time to move and
+        # its events time to arrive.
         job.step = STEP_BACK_SETTLE
         job.settle_at = job.fresh_at = now + self.adapter.eject_settle_s
         return job.settle_at
@@ -870,9 +872,10 @@ class Ejector:
     def _plunger_reading(self, job: EjectJob) -> LaneView | None:
         """Return the lane status for the judgement after a settle, or None if it cannot be trusted.
 
-        It is not trusted before job.fresh_at (a report from before the motion may still be the last
-        one), on a link that is not proven (a proven link sends its switches at 10 Hz, so a settle
-        of 200 ms or more spans two reports), or when the status cannot be read.
+        It is not trusted before job.fresh_at (the settle: the plunger needs time to move and its
+        events time to arrive), on a link that is not proven (a proven link keeps the lane's
+        switches current from the unit's sensor events, so a settle of 200 ms or more has read
+        them), or when the status cannot be read.
         """
         if self.adapter.reactor.monotonic() < job.fresh_at:
             return None

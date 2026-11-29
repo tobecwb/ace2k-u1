@@ -64,7 +64,7 @@ class EjectJob:
         # ace2k at the start of the probe and from job.fresh_at. It is None when the probe is not
         # watched.
         self.taut: TautWatch | None = None
-        # A plunger reading before this time may predate the motion that it judges.
+        # The end of the settle: a plunger reading before it is too early to judge the motion.
         self.fresh_at = 0.0
         # A plunger status could not be read. This is logged once.
         self.unread_said = False

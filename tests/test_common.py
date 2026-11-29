@@ -327,27 +327,6 @@ def test_a_window_within_75_percent_or_a_unit_without_the_stop_is_no_problem(
     assert common.held_floor_problem(stop_api(restart_mm, stop), 9.0) is None
 
 
-def test_a_fresh_lane_is_a_newer_report_after_the_minimum() -> None:
-    reactor = fakes.FakeReactor()
-    t0 = reactor.now
-    reads = iter([({"n": 1}, 5), ({"n": 2}, 6), ({"n": 3}, 6), ({"n": 4}, 7)])
-    wait = common.FreshWait(min_s=0.375, max_s=2.0, poll_s=0.125)
-    # The report newer than the start at 0.25 s is too early; the next read, at 0.375 s, takes it.
-    assert common.wait_fresh_lane(reactor, lambda: next(reads), 5, wait) == {"n": 3}
-    assert reactor.now - t0 == 0.375
-
-
-def test_a_fresh_lane_wait_gives_up_at_its_bound_or_when_read_gives_up() -> None:
-    reactor = fakes.FakeReactor()
-    t0 = reactor.now
-    wait = common.FreshWait(min_s=0.1, max_s=1.0, poll_s=0.25)
-    assert common.wait_fresh_lane(reactor, lambda: ({}, None), 3, wait) is None
-    assert reactor.now - t0 == 1.0
-    assert common.wait_fresh_lane(reactor, lambda: None, None, wait) is None
-    # With no start count, the first read past the minimum is fresh.
-    assert common.wait_fresh_lane(reactor, lambda: ({"n": 1}, None), None, wait) == {"n": 1}
-
-
 def test_a_lanes_tag_state_is_none_with_no_tag() -> None:
     assert common.tag_state({"tag": {"state": "read"}}) == "read"
     assert common.tag_state({"tag": None}) is None

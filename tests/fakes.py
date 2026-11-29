@@ -588,6 +588,10 @@ class FakeAce2k:
         self.clock = None
         self.reports = 0
         self.has_reports = True  # an older ace2k's status carries no count
+        # the feed's state reports received (ace2k's feed_reports): None follows the sensors count,
+        # a number is fixed (a test raises it), and has_feed_reports False leaves it out
+        self.feed_reports: int | None = None
+        self.has_feed_reports = True
         # the motor reports received (ace2k's motor_reports), or None: an ace2k without the count
         self.motor_reports: int | None = None
         self.status_reads = 0  # the calls of get_status, so a test can tell nothing polled
@@ -599,6 +603,10 @@ class FakeAce2k:
             clock = self.clock
             status["sensors_reports"] = (
                 self.reports if clock is None else int(round(clock.now * 10.0, 6))
+            )
+        if self.has_feed_reports:
+            status["feed_reports"] = (
+                status.get("sensors_reports", 0) if self.feed_reports is None else self.feed_reports
             )
         if self.motor_reports is not None:
             status["motor_reports"] = self.motor_reports
