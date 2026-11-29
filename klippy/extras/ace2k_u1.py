@@ -81,7 +81,7 @@ Config:
     #eject_probe_speed: 10    # mm/s (5-30, within the speeds of the unit): the speed of that
                               # rollback
     #eject_settle_ms: 500     # ms (200-2000). After the probe, the time to wait for the lane's
-                              # buffer plunger to settle and be reported. At rest means the
+                              # buffer plunger to settle. At rest means the
                               # filament is free, and the unit unloads it. Moved means the head's
                               # gear holds it, and the U1 unloads the head first.
 

@@ -13,19 +13,18 @@ import logging
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, NamedTuple, Union, cast
+from typing import TYPE_CHECKING, Any, Union, cast
 
 if TYPE_CHECKING:
     from typing import TypeGuard  # Python 3.10: for the type checker only
 
-    from .ace2k_klipper_types import GCode, Reactor
+    from .ace2k_klipper_types import GCode
     from .ace2k_u1_hooks import EncoderWheel
     from .ace2k_u1_printer_types import (
         ArmedStart,
         Coordinator,
         FeedMove,
         FilamentFeed,
-        LaneView,
         Unit,
         UnitFeed,
     )
@@ -310,43 +309,6 @@ def tag_read_live(lane: Mapping[str, Any]) -> bool:
     """
     tag = lane.get("tag") or {}
     return tag.get("state") == "read" and tag.get("source") != "restored"
-
-
-class FreshWait(NamedTuple):
-    """The bounds of a wait for a fresh report of the unit (see wait_fresh_lane), in seconds."""
-
-    min_s: float  # the report comes at least this long after the wait starts
-    max_s: float  # the longest wait
-    poll_s: float  # how often the status is read
-
-
-def wait_fresh_lane(
-    reactor: Reactor,
-    read: Callable[[], tuple[LaneView, int | None] | None],
-    start: int | None,
-    wait: FreshWait,
-) -> LaneView | None:
-    """Wait for a report of the unit newer than start and wait.min_s from now; return its lane.
-
-    read() gives the lane and the unit's report count (None when the status carries no count), or
-    None to give up. A start of None takes the first read once wait.min_s has passed. It polls
-    every wait.poll_s and returns None when no such report comes within wait.max_s. What read
-    raises goes to the caller.
-    """
-    min_s, max_s, poll_s = wait
-    t0 = reactor.monotonic()
-    while True:
-        reactor.pause(reactor.monotonic() + poll_s)
-        now = reactor.monotonic()
-        got = read()
-        if got is None:
-            return None
-        lane, reports = got
-        fresh = start is None or (reports is not None and reports > start)
-        if fresh and now - t0 >= min_s:
-            return lane
-        if now - t0 >= max_s:
-            return None
 
 
 def moved_mm(result: Mapping[str, object] | None) -> float:

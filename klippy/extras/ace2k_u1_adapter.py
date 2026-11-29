@@ -339,10 +339,10 @@ class Adapter:
         settle_s is how long a lane state must hold. busy_retry_s is the retry period of a busy
         refusal.
         """
-        # insert arrives at 10 Hz, but the lane mode only with the feed state report. An insert is
-        # told to the U1 once it has held for two reports (plus a watch period) and the mode then
-        # says that the unit is not loading the filament itself. With several units, the slowest
-        # report rules.
+        # insert follows the sensor events, but the lane mode only with the feed state report. An
+        # insert is told to the U1 once it has held for two reports (plus a watch period) and the
+        # mode then says that the unit is not loading the filament itself. With several units, the
+        # slowest report rules.
         rates = [getattr(api, "report_hz", None) or REPORT_HZ_DEFAULT for api in apis]
         report_hz = min(rates) if rates else REPORT_HZ_DEFAULT
         # ace2k's own span for a motion that is reported idle without its final event, plus a
@@ -371,11 +371,28 @@ class Adapter:
         Return (lane dict, link_proven, sensors_reports). sensors_reports is None when the status of
         ace2k carries no count. It raises what the read raises, and the callers say how they log it.
         """
+        return self.lane_reports(h, eventtime)[:3]
+
+    def lane_reports(
+        self, h: Hooked, eventtime: float | None = None
+    ) -> tuple[LaneView, bool, int | None, int | None]:
+        """Read the status of the unit of h once, with both report counts.
+
+        Return (lane dict, link_proven, sensors_reports, feed_reports). Each count is None when the
+        status carries none (or not a whole number). It raises what the read raises.
+        """
         status = h.unit.get_status(eventtime or self.reactor.monotonic())
-        reports = status.get("sensors_reports")
-        if isinstance(reports, bool) or not isinstance(reports, int):
-            reports = None
-        return status["lanes"][h.lane], status.get("link_proven") is True, reports
+
+        def count(key: str) -> int | None:
+            value = status.get(key)
+            return None if isinstance(value, bool) or not isinstance(value, int) else value
+
+        return (
+            status["lanes"][h.lane],
+            status.get("link_proven") is True,
+            count("sensors_reports"),
+            count("feed_reports"),
+        )
 
     def lane_status(self, h: Hooked, eventtime: float | None = None) -> LaneView:
         return self.lane_view(h, eventtime)[0]

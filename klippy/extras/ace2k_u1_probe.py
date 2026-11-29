@@ -28,7 +28,6 @@ try:
         MOVE_MARGIN_S,
         STOPPED_KINDS,
         UNIT_STOPS,
-        FreshWait,
         StoppedError,
         TautWatch,
         carried,
@@ -38,7 +37,6 @@ try:
         start_armed,
         unit_move_wait_s,
         unit_stops,
-        wait_fresh_lane,
     )
 except ImportError:  # the host tests put klippy/extras on the path and import by bare name
     from ace2k_u1_common import (  # type: ignore[import-not-found, no-redef]
@@ -47,7 +45,6 @@ except ImportError:  # the host tests put klippy/extras on the path and import b
         MOVE_MARGIN_S,
         STOPPED_KINDS,
         UNIT_STOPS,
-        FreshWait,
         StoppedError,
         TautWatch,
         carried,
@@ -57,7 +54,6 @@ except ImportError:  # the host tests put klippy/extras on the path and import b
         start_armed,
         unit_move_wait_s,
         unit_stops,
-        wait_fresh_lane,
     )
 
 PROBE_POLL_S = 0.05
@@ -67,7 +63,8 @@ PROBE_MARGIN_S = MOVE_MARGIN_S  # the wait for a move is at least twice its trav
 # The taut watch is the same as in ACEK_EJECT. A report counts only when it is newer than the start
 # of the move and two report periods after it, because a report sampled before the motion may arrive
 # just after its start. TAUT_READINGS such different reports in a row that read the plunger pushed
-# mean a taut plunger.
+# mean a taut plunger. The ease reads the lane this long after the stop too (the switches' events
+# have arrived by then).
 PROBE_FRESH_S = 0.2
 # A push that reached the sensor of the head and went on into the gear leaves the plunger pressed. A
 # slow roll back eases it until it reads at rest, and never further than this.
@@ -75,8 +72,6 @@ EASE_MM = 40.0
 EASE_SPEED = 10.0
 # The push back after an ease that emptied the sensor is what it eased plus this.
 EASE_MARGIN_MM = 10.0
-EASE_REPORT_WAIT_S = 1.0  # the longest (s) that the ease waits for a report newer than the stop
-EASE_FRESH = FreshWait(PROBE_FRESH_S, EASE_REPORT_WAIT_S, PROBE_POLL_S)
 # A push that ends blocked is pushed again from where it stopped, up to this many times, before the
 # lane in the way is looked for. The unit forgives one tip snag per move, and a thick tip may catch
 # twice on its way. A push again that gains less than INSIST_MIN_MM over the ease before it is a
@@ -127,13 +122,13 @@ GONE_IDLE, GONE_ERROR = "idle", "error"
 @dataclass(frozen=True)
 class Started:
     """A move the probe started: the move, its commanded length (mm), and what was read of its lane
-    just before the start: the lane's encoder_mm and the sensors_reports count, each None when it
-    could not be read (see _gone)."""
+    just before the start: the lane's encoder_mm and the feed_reports count (the feed's state
+    reports, which carry its mode), each None when it could not be read (see _gone)."""
 
     move: FeedMove
     length: float
     encoder_mm: float | None
-    reports: int | None
+    feed_reports: int | None
 
 
 class PushToHead(Protocol):
@@ -163,6 +158,9 @@ class ProbeAdapter(Protocol):
     def lane_view(
         self, h: Hooked, eventtime: float | None = None
     ) -> tuple[LaneView, bool, int | None]: ...
+    def lane_reports(
+        self, h: Hooked, eventtime: float | None = None
+    ) -> tuple[LaneView, bool, int | None, int | None]: ...
     def retry_busy_start(
         self,
         h: Hooked,
@@ -949,9 +947,10 @@ class HeadProbe:
     def _ease_after_set(self, slot: Slot, h: Hooked) -> None:
         """Ease the plunger after the push of h reached the sensor of the head.
 
-        If a report newer than the stop shows the plunger pressed (not at rest, not taut, so the
-        stop went on into the gear), h rolls back at EASE_SPEED until a fresh report reads it at
-        rest, at most EASE_MM. It also stops on a taut plunger or the head sensor emptying (see
+        If the lane, read PROBE_FRESH_S after the stop, shows the plunger pressed (not at rest, not
+        taut, so the stop went on into the gear), h rolls back at EASE_SPEED until the plunger reads
+        at rest (the unit's own at_rest stop, or a fresh report on an image without the stop), at
+        most EASE_MM. It also stops on a taut plunger or the head sensor emptying (see
         _roll_to_rest). The roll back is best effort: one that cannot run, or ends without reading
         rest, leaves the plunger as it is with a line, and the push stands. If the tip is off the
         sensor, though, h is pushed back at EASE_SPEED until the sensor is set, never further than
@@ -960,7 +959,7 @@ class HeadProbe:
         """
         a, n = self.a, slot.head + 1
         try:
-            lane = self._report_after(h)
+            lane = self._lane_after(h)
             if lane is None or lane.get("rest") is not False or lane.get("pushed") is True:
                 return
             why, kind, moved = self._roll_to_rest(h, empty_ends=True)
@@ -987,21 +986,17 @@ class HeadProbe:
             return
         a.say(f"ace2k_u1: head {n}: {a.lane_text(h)} eased {moved:.1f} mm")
 
-    def _report_after(self, h: Hooked) -> LaneView | None:
-        """Wait for a fresh sensors report and return the lane of h from it.
+    def _lane_after(self, h: Hooked) -> LaneView | None:
+        """Pause until PROBE_FRESH_S after now (the stop), then read the lane of h once.
 
-        The report arrives at least PROBE_FRESH_S after now (the stop), and the wait is up to
-        EASE_REPORT_WAIT_S. Return None with no proven link or no such report.
+        A plunger that the stop left pressed changes no switch and sends no event, so the read does
+        not wait for a report. None with no proven link.
         """
+        self.reactor.pause(self.reactor.monotonic() + PROBE_FRESH_S)
         try:
-            _lane, start = self._link(h)
+            return self._link(h)[0]
         except ProbeError:
             return None
-
-        def read() -> tuple[LaneView, int | None]:
-            return self._link(h)
-
-        return wait_fresh_lane(self.reactor, read, start, EASE_FRESH)
 
     def back(
         self, h: Hooked, length: float, speed: float | None = None, free_tip: bool = False
@@ -1150,10 +1145,10 @@ class HeadProbe:
         wait, is a ProbeError that names the lane and the refusal and keeps its reason. A failure
         of the probe is a G-code error, never an internal one.
         """
-        encoder_mm, reports = self._read_origin(h)
+        encoder_mm, feed_reports = self._read_origin(h)
         try:
             move = self.a.retry_busy_start(h, start)
-            return Started(move, length, encoder_mm, reports)
+            return Started(move, length, encoder_mm, feed_reports)
         except (RuntimeError, ValueError, self.a.command_error) as err:
             raise self._refused(h, mode, err) from err
         except Exception as err:
@@ -1162,13 +1157,13 @@ class HeadProbe:
             raise self._refused(h, mode, err) from err
 
     def _read_origin(self, h: Hooked) -> tuple[float | None, int | None]:
-        """Return (encoder_mm, sensors_reports) of h's lane now, each None when not read."""
+        """Return (encoder_mm, feed_reports) of h's lane now, each None when not read."""
         try:
-            lane, _proven, reports = self.a.lane_view(h)
+            lane, _proven, _sensors, feed_reports = self.a.lane_reports(h)
         except Exception:  # the move's own checks say what is wrong with the link
             return None, None
         encoder = lane.get("encoder_mm")
-        return (float(encoder) if finite(encoder) else None), reports
+        return (float(encoder) if finite(encoder) else None), feed_reports
 
     def _refused(self, h: Hooked, mode: str, err: Exception) -> ProbeError:
         what = "push" if mode == "feed" else "roll back"
@@ -1258,20 +1253,21 @@ class HeadProbe:
     def _gone(self, h: Hooked, started: Started) -> MoveEnd | None:
         """Return the end of a move whose final event is lost, or None while it is not over.
 
-        The caller asks once the move has run gone_after_s. The move is over when a report newer
-        than its start shows the lane idle, with the link proven, as ace2k counts a start over. Its
-        distance is the lane's encoder since the start. It ends "done" when that is its whole
-        length (within INSIST_MIN_MM; a roll back may run on past it), else "blocked": the unit
-        ended it early, and how is not known. The console says so. A lane reported in error is a
-        ProbeError. A lane still reported moving, no report since the start, or no encoder reading
-        before or now is not over: the move's deadline then times it out.
+        The caller asks once the move has run gone_after_s. The move is over when a feed state
+        report (feed_reports, which carries the lane's mode) newer than its start shows the lane
+        idle, with the link proven, as ace2k counts a start over. Sensor reports alone do not
+        count. Its distance is the lane's encoder since the start. It ends "done" when that is
+        its whole length (within INSIST_MIN_MM; a roll back may run on past it), else "blocked":
+        the unit ended it early, and how is not known. The console says so. A lane reported in
+        error is a ProbeError. A lane still reported moving, no feed report since the start, or
+        no encoder reading before or now is not over: the move's deadline then times it out.
         """
         try:
-            lane, proven, reports = self.a.lane_view(h)
+            lane, proven, _sensors, feed_reports = self.a.lane_reports(h)
         except Exception:  # not known: the deadline decides
             return None
-        before = started.reports
-        fresh = reports is not None and before is not None and reports > before
+        before = started.feed_reports
+        fresh = feed_reports is not None and before is not None and feed_reports > before
         mode = lane.get("mode")
         if not (proven and fresh and mode in (GONE_IDLE, GONE_ERROR)):
             return None

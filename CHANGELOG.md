@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.0 — 2026-11-29 — beta
+
+For ace2k `v0.17.0`. The units and the host both move to ace2k `v0.17.0`, which sends fewer
+reports on the shared link. Update the firmware, the host and this adapter together.
+
+### Changed
+
+- **The ease and the eject work with less frequent reports.** After a stop, the ease reads the
+  lane 0.2 seconds later. It no longer waits for a report. The eject reads the switches that the
+  unit's events keep current. A probe move whose final event is lost is judged on the feed's state
+  reports.
+- The taut stops of the probe and the eject still count pushed reports, but only on an image
+  without the stop on the plunger, where the sensors stay at 0.1 s.
+
 ## v0.7.2 — 2026-11-22 — beta
 
 For ace2k `v0.15.0`. No new firmware: the units stay on ace2k `v0.15.0`.

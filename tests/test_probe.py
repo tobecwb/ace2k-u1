@@ -2415,3 +2415,85 @@ def test_the_pushs_stopped_errors_are_the_stopped_kinds() -> None:
     timeouts = {k for k, v in ace2k_u1_push.EVENT_ERRORS.items() if k.startswith("stopped")}
     assert timeouts == set(ace2k_u1_common.STOPPED_KINDS)
     assert all(ace2k_u1_push.EVENT_ERRORS[k] == "FEED_ERR_TIMEOUT" for k in timeouts)
+
+
+def test_ease_reads_once_after_the_fresh_delay(tmp_path: Path) -> None:
+    """The ease reads the lane once, PROBE_FRESH_S after the stop, with no report in between."""
+    rig, a, slot = ease_rig(tmp_path, rest=False)
+    reads: list[float] = []
+    stop_at: list[float] = []
+    link = rig.module.probe._link
+
+    def counted_link(h: Hooked) -> tuple:
+        if stop_at and not any(m[1] == "rollback" for m in a.feed.started):  # the ease's read
+            reads.append(rig.reactor.now)
+        return link(h)
+
+    rig.module.probe._link = counted_link
+    on_start = a.feed.on_start
+
+    def started(move: FakeMove) -> None:
+        on_start(move)
+        if move.mode == "rollback":
+            a.lanes[0]["rest"] = True
+
+    a.feed.on_start = started
+    real_ease = rig.module.probe._ease_after_set
+
+    def ease(slot_: Slot, h: Hooked) -> None:
+        stop_at.append(rig.reactor.now)
+        real_ease(slot_, h)
+
+    rig.module.probe._ease_after_set = ease
+    assert rig.module.probe.push_in(slot, slot.lanes[0], speed=70.0) is None
+    # sensors_reports never moved: the first read was PROBE_FRESH_S after the stop, and decided
+    assert reads == [pytest.approx(stop_at[0] + ace2k_u1_probe.PROBE_FRESH_S)]  # and only one
+    assert [m[1] for m in a.feed.started] == ["feed", "rollback"]  # a pressed plunger rolls back
+
+
+def test_ease_without_a_proven_link_reads_nothing_past_the_fresh_delay(tmp_path: Path) -> None:
+    rig, a, slot = ease_rig(tmp_path, rest=False)
+    a.link_proven = False
+    spans: list[float] = []
+    real_ease = rig.module.probe._ease_after_set
+
+    def ease(slot_: Slot, h: Hooked) -> None:
+        t0 = rig.reactor.now
+        real_ease(slot_, h)
+        spans.append(rig.reactor.now - t0)
+
+    rig.module.probe._ease_after_set = ease
+    assert rig.module.probe.push_in(slot, slot.lanes[0], speed=70.0) is None
+    assert [m[1] for m in a.feed.started] == ["feed"]
+    assert spans == [pytest.approx(ace2k_u1_probe.PROBE_FRESH_S)]  # one pause, no wait of 1 s
+
+
+def test_gone_waits_for_a_feed_report_newer_than_the_start(tmp_path: Path) -> None:
+    rig, a = probe_rig(tmp_path)
+    h = rig.adapter.slot_of_head(0).lanes[0]
+    a.feed.on_start = lost_event(a, 0, 100.0)
+    a.feed_reports = 7
+    sensors = {"n": 0}
+
+    def tick(now: float) -> None:
+        sensors["n"] += 1
+        a.reports += 1  # the sensors report rises on every pause, the feed's does not
+        if sensors["n"] == 40:
+            a.feed_reports = 8
+
+    rig.reactor.on_pause.append(tick)
+    start = rig.reactor.now
+    why, kind, _moved = rig.module.probe.move(h, "rollback", 100.0)
+    assert (why, kind) == ("end", "done")
+    assert sensors["n"] >= 40  # nothing before the feed report made it fresh
+    assert rig.reactor.now - start < 100.0 / 50.0 * 2.0
+
+
+def test_gone_without_feed_reports_is_never_fresh(tmp_path: Path) -> None:
+    rig, a = probe_rig(tmp_path)
+    reports_tick(rig, a)
+    a.has_feed_reports = False
+    h = rig.adapter.slot_of_head(0).lanes[0]
+    a.feed.on_start = lost_event(a, 0, 100.0)
+    with pytest.raises(ace2k_u1_probe.ProbeError, match="timed out"):
+        rig.module.probe.move(h, "rollback", 100.0)
