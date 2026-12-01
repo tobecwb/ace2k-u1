@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.1 — 2026-12-01 — beta
+
+For ace2k `v0.17.1`. The adapter is the same as v0.8.0. The installer now installs ace2k `v0.17.1`,
+whose flasher also finds a unit whose bootloader runs at 1000000 baud, and checks the unit's
+device id before and after the write. The units' image is the same as v0.17.0.
+
 ## v0.8.0 — 2026-11-29 — beta
 
 For ace2k `v0.17.0`. The units and the host both move to ace2k `v0.17.0`, which sends fewer
