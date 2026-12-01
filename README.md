@@ -88,7 +88,6 @@ may void your warranty. This project is not affiliated with or endorsed by Anycu
 > [!WARNING]
 > **Do not leave a drying cycle unattended.** The dryer switches mains power to a heater. Only the
 > author has tested it, for at most four hours of continuous drying, and only at 127 V / 60 Hz.
-> Nobody has run it on 220–240 V / 50 Hz mains yet. If that is your mains, you will be the first.
 >
 > The firmware has its own protections:
 >
