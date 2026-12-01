@@ -5,7 +5,7 @@ together with the adapter `[ace2k_u1]` (`klippy/extras/ace2k_u1.py`, `config/ace
 the adapter, the U1's own filament handling (load, unload, runout and the rest) drives the unit.
 The guide also explains what the adapter does once it is installed.
 
-You need ace2k `v0.17.0` on the unit and on the printer. The installer installs it. The adapter
+You need ace2k `v0.17.1` on the unit and on the printer. The installer installs it. The adapter
 does not attach to the U1 when ace2k's host interface is older than `API_VERSION` 12. ace2k
 `v0.12.0-rc.1` has version 6 ([Troubleshooting](#troubleshooting)).
 
@@ -359,12 +359,12 @@ U1, three things are different:
   needs no change.
 - Klipper is restarted with `/etc/init.d/S60klipper restart` ([Restart](#restart)).
 
-When it is done, `ACEK_STATUS` reports `ace2k 0.17.0` and `ACEK_HEALTH` reports `OK`.
+When it is done, `ACEK_STATUS` reports `ace2k 0.17.1` and `ACEK_HEALTH` reports `OK`.
 
 ### Copy
 
 This step copies the adapter's files and its web page. First get the release on your computer:
-`git clone --branch v0.8.0 https://github.com/tobecwb/ace2k-u1`. Then, from the directory
+`git clone --branch v0.8.1 https://github.com/tobecwb/ace2k-u1`. Then, from the directory
 that holds the `ace2k-u1` tree, run:
 
     scp ace2k-u1/klippy/extras/ace2k_u1*.py root@<printer>:/home/lava/klipper/klippy/extras/
@@ -479,7 +479,7 @@ Run the command above, and Klipper starts with them.
 
 In Klipper's console:
 
-- `ACEK_STATUS`: the firmware version (`0.17.0`), the four lanes (`idle`, with or without a
+- `ACEK_STATUS`: the firmware version (`0.17.1`), the four lanes (`idle`, with or without a
   filament), the temperatures, the mains frequency, and the dryer `idle`.
 - `ACEK_HEALTH`: `OK`.
 - About a second after Klipper is ready, the console line `ace2k_u1: hooked lanes [1, 2, 3, 4]`.
